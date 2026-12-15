@@ -151,8 +151,8 @@ function readPostImages(input, messageElement) {
             messageElement.textContent = 'Избери само PNG, JPEG, WebP или GIF изображения.';
             return false;
         }
-        if (file.size > 700 * 1024) {
-            messageElement.textContent = 'Всяка снимка трябва да е до 700 KB.';
+        if (file.size > 2 * 1024 * 1024) {
+            messageElement.textContent = 'Всяка снимка трябва да е до 2 MB.';
             return false;
         }
         return true;
@@ -170,7 +170,7 @@ function readPostImages(input, messageElement) {
     }))).then(images => {
         selectedPostImages = [...selectedPostImages, ...images.filter(Boolean)].slice(0, 5);
         setPostImagePreview();
-        if (messageElement.textContent.indexOf('до 700 KB') === -1 &&
+        if (messageElement.textContent.indexOf('до 2 MB') === -1 &&
             messageElement.textContent.indexOf('само PNG') === -1) {
             messageElement.textContent = '';
         }
