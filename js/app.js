@@ -131,7 +131,7 @@ function renderPost() {
                 <span class="article-category">• <a href="categories/${post.category}.html">${escapeHtml(post.categoryName)}</a></span>
             </div>
         </div>
-        ${renderPostImage(post, 'article-hero-image')}
+        ${renderPostGallery(post)}
         <div class="article-content">
             ${formatContent(post.content)}
         </div>
@@ -157,10 +157,27 @@ function renderTeamMembers() {
 }
 
 function renderPostImage(post, className) {
-    const source = safeImageSource(post.image);
+    const source = safeImageSource(getPostImages(post)[0]);
     if (!source) return '';
     const caption = post.imageCaption ? `<figcaption>${escapeHtml(post.imageCaption)}</figcaption>` : '';
     return `<figure class="${className}"><img src="${source}" alt="${escapeHtml(post.imageAlt || post.title)}">${caption}</figure>`;
+}
+
+function getPostImages(post) {
+    if (Array.isArray(post && post.images)) return post.images.filter(Boolean).slice(0, 5);
+    return post && post.image ? [post.image] : [];
+}
+
+function renderPostGallery(post) {
+    const images = getPostImages(post).map(safeImageSource).filter(Boolean);
+    if (!images.length) return '';
+    if (images.length === 1) {
+        const caption = post.imageCaption ? `<figcaption>${escapeHtml(post.imageCaption)}</figcaption>` : '';
+        return `<figure class="article-hero-image"><img src="${images[0]}" alt="${escapeHtml(post.imageAlt || post.title)}">${caption}</figure>`;
+    }
+    return `<div class="article-image-gallery">${images.map((source, index) => `
+        <figure><img src="${source}" alt="${escapeHtml(post.imageAlt || post.title)}${index ? ` - снимка ${index + 1}` : ''}">${index === 0 && post.imageCaption ? `<figcaption>${escapeHtml(post.imageCaption)}</figcaption>` : ''}</figure>
+    `).join('')}</div>`;
 }
 
 function safeImageSource(source) {

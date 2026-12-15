@@ -15,7 +15,7 @@ const authForm = document.getElementById('auth-form');
 const workspace = document.getElementById('admin-workspace');
 const authMessage = document.getElementById('auth-message');
 let content = normalizeContent(window.siteContent || {});
-let selectedPostImage = '';
+let selectedPostImages = [];
 let githubToken = '';
 const remoteIndexes = {
     posts: { entries: [], sha: null },
@@ -136,40 +136,72 @@ function initializeAuth() {
     });
 }
 
-function readImage(input, callback, messageElement) {
-    const file = input.files[0];
-    if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
-        messageElement.textContent = 'Избери PNG, JPEG, WebP или GIF изображение.';
+function readPostImages(input, messageElement) {
+    const files = Array.from(input.files || []);
+    if (!files.length) return;
+    const remainingSlots = 5 - selectedPostImages.length;
+    if (remainingSlots <= 0) {
+        messageElement.textContent = 'Можеш да добавиш най-много 5 снимки.';
         input.value = '';
         return;
     }
-    if (file.size > 700 * 1024) {
-        messageElement.textContent = 'Снимката е по-голяма от 700 KB. Намали размера ѝ и опитай отново.';
-        input.value = '';
-        return;
+
+    const validFiles = files.filter(file => {
+        if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+            messageElement.textContent = 'Избери само PNG, JPEG, WebP или GIF изображения.';
+            return false;
+        }
+        if (file.size > 700 * 1024) {
+            messageElement.textContent = 'Всяка снимка трябва да е до 700 KB.';
+            return false;
+        }
+        return true;
+    }).slice(0, remainingSlots);
+
+    if (files.length > remainingSlots) {
+        messageElement.textContent = 'Можеш да добавиш най-много 5 снимки.';
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-        callback(String(reader.result));
-        messageElement.textContent = '';
-    };
-    reader.onerror = () => { messageElement.textContent = 'Снимката не може да бъде прочетена.'; };
-    reader.readAsDataURL(file);
+
+    Promise.all(validFiles.map(file => new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+    }))).then(images => {
+        selectedPostImages = [...selectedPostImages, ...images.filter(Boolean)].slice(0, 5);
+        setPostImagePreview();
+        if (messageElement.textContent.indexOf('до 700 KB') === -1 &&
+            messageElement.textContent.indexOf('само PNG') === -1) {
+            messageElement.textContent = '';
+        }
+    });
+    input.value = '';
 }
 
-function setPreview(elementId, source) {
+function setPostImagePreview() {
+    setPreview('post-image-preview', selectedPostImages);
+}
+
+function setPreview(elementId, sources) {
     const container = document.getElementById(elementId);
-    if (!source) {
+    const sourceList = Array.isArray(sources) ? sources : (sources ? [sources] : []);
+    if (!sourceList.length) {
         container.hidden = true;
         container.replaceChildren();
         return;
     }
-    const image = document.createElement('img');
-    image.src = source;
-    image.alt = 'Преглед на избраната снимка';
-    container.replaceChildren(image);
+    container.innerHTML = sourceList.map((source, index) => `
+        <div class="image-preview-item">
+            <img src="${source}" alt="Преглед на избрана снимка ${index + 1}">
+            <button type="button" class="small-button" data-remove-post-image="${index}" aria-label="Премахни снимка ${index + 1}">Премахни</button>
+        </div>
+    `).join('');
     container.hidden = false;
+}
+
+function getPostImages(post) {
+    if (Array.isArray(post && post.images)) return post.images.filter(Boolean).slice(0, 5);
+    return post && post.image ? [post.image] : [];
 }
 
 function renderLists() {
@@ -196,8 +228,8 @@ function clearPostForm() {
     document.getElementById('post-form-title').textContent = 'Нова статия';
     document.getElementById('cancel-post-edit').hidden = true;
     document.getElementById('remove-post-image').checked = false;
-    selectedPostImage = '';
-    setPreview('post-image-preview', '');
+    selectedPostImages = [];
+    setPostImagePreview();
 }
 
 function clearTeamForm() {
@@ -208,10 +240,14 @@ function clearTeamForm() {
 }
 
 document.getElementById('post-date').value = new Date().toISOString().slice(0, 10);
-document.getElementById('post-image').addEventListener('change', event => readImage(event.target, image => {
-    selectedPostImage = image;
-    setPreview('post-image-preview', image);
-}, document.getElementById('post-message')));
+document.getElementById('post-image').addEventListener('change', event =>
+    readPostImages(event.target, document.getElementById('post-message')));
+document.getElementById('post-image-preview').addEventListener('click', event => {
+    const index = event.target.dataset.removePostImage;
+    if (index === undefined) return;
+    selectedPostImages.splice(Number(index), 1);
+    setPostImagePreview();
+});
 document.getElementById('post-form').addEventListener('submit', async event => {
     event.preventDefault();
     const idValue = document.getElementById('post-id').value;
@@ -226,7 +262,8 @@ document.getElementById('post-form').addEventListener('submit', async event => {
         content: document.getElementById('post-content').value.trim(),
         date: document.getElementById('post-date').value,
         author: document.getElementById('post-author').value.trim(),
-        image: document.getElementById('remove-post-image').checked ? '' : (selectedPostImage || (previous && previous.image) || ''),
+        images: document.getElementById('remove-post-image').checked ? [] : selectedPostImages.slice(0, 5),
+        image: document.getElementById('remove-post-image').checked ? '' : (selectedPostImages[0] || ''),
         imageCaption: document.getElementById('post-image-caption').value.trim(),
         imageAlt: document.getElementById('post-title').value.trim()
     };
@@ -262,8 +299,8 @@ document.getElementById('post-list').addEventListener('click', async event => {
         document.getElementById('post-excerpt').value = post.excerpt;
         document.getElementById('post-content').value = post.content;
         document.getElementById('post-image-caption').value = post.imageCaption || '';
-        selectedPostImage = post.image || '';
-        setPreview('post-image-preview', selectedPostImage);
+        selectedPostImages = getPostImages(post);
+        setPostImagePreview();
         document.getElementById('post-form-title').textContent = 'Редактирай статия';
         document.getElementById('cancel-post-edit').hidden = false;
         document.getElementById('post-form').scrollIntoView({ behavior: 'smooth' });
