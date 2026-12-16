@@ -369,8 +369,21 @@ async function readGitHubJson(path, allowMissing = true) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.message || `GitHub не успя да прочете ${path} (HTTP ${response.status}).`);
     }
-    const file = await response.json();
-    return { value: JSON.parse(decodeGitHubContent(file.content)), sha: file.sha };
+    let file;
+    try {
+        file = await response.json();
+    } catch {
+        throw new Error(`GitHub върна невалиден отговор при четене на ${path} (HTTP ${response.status}).`);
+    }
+    if (!file || typeof file.content !== 'string') {
+        throw new Error(`GitHub не върна съдържанието на ${path}.`);
+    }
+    try {
+        return { value: JSON.parse(decodeGitHubContent(file.content)), sha: file.sha };
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(`Файлът ${path} в GitHub съдържа невалиден JSON: ${detail}`);
+    }
 }
 
 async function putGitHubJson(path, value, sha, message) {
