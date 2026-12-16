@@ -360,7 +360,8 @@ function decodeGitHubContent(encoded) {
 }
 
 async function readGitHubJson(path, allowMissing = true) {
-    const response = await fetch(`${githubContentsUrl(path)}?ref=${githubBranch}`, {
+    const url = `${githubContentsUrl(path)}?ref=${githubBranch}`;
+    const response = await fetch(url, {
         headers: githubHeaders(githubToken),
         cache: 'no-store'
     });
@@ -375,11 +376,30 @@ async function readGitHubJson(path, allowMissing = true) {
     } catch {
         throw new Error(`GitHub върна невалиден отговор при четене на ${path} (HTTP ${response.status}).`);
     }
-    if (!file || typeof file.content !== 'string') {
+    if (!file) {
         throw new Error(`GitHub не върна съдържанието на ${path}.`);
     }
+    let content;
+    if (file.encoding === 'none' || typeof file.content !== 'string' || !file.content) {
+        const rawResponse = await fetch(url, {
+            headers: { ...githubHeaders(githubToken), Accept: 'application/vnd.github.raw+json' },
+            cache: 'no-store'
+        });
+        if (!rawResponse.ok) {
+            const error = await rawResponse.json().catch(() => ({}));
+            throw new Error(error.message || `GitHub не успя да прочете ${path} (HTTP ${rawResponse.status}).`);
+        }
+        content = await rawResponse.text();
+    } else {
+        try {
+            content = decodeGitHubContent(file.content);
+        } catch (error) {
+            const detail = error instanceof Error ? error.message : String(error);
+            throw new Error(`Неуспешно декодиране на ${path} от GitHub: ${detail}`);
+        }
+    }
     try {
-        return { value: JSON.parse(decodeGitHubContent(file.content)), sha: file.sha };
+        return { value: JSON.parse(content), sha: file.sha };
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new Error(`Файлът ${path} в GitHub съдържа невалиден JSON: ${detail}`);
